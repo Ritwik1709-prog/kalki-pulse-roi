@@ -750,7 +750,7 @@ export default function DataPipelinePage() {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto mt-4 max-h-[380px] [scrollbar-color:rgba(0,240,255,0.3)_transparent] [scrollbar-width:thin]">
+                <div className="overflow-x-auto mt-4 max-h-[380px] [scrollbar-width:none]">
                   <table className="w-full text-left border-collapse">
                     <thead className="sticky top-0 bg-[#070a13] z-10">
                       <tr className="border-b border-white/10 num text-[10px] uppercase tracking-wider text-cyan-300">

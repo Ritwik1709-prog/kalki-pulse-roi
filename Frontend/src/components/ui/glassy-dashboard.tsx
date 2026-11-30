@@ -623,11 +623,12 @@ const dashboardStyles = `
   block-size: max(620px, min(880px, calc(100svh - 155px)));
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--gd-line) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   border-radius: inherit;
   padding: clamp(20px, 2.2vw, 34px) clamp(24px, 3vw, 46px) 44px;
 }
+.gd-stage-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .gd-view-head {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 22px;
   margin-block-end: 18px;
@@ -741,7 +742,8 @@ const dashboardStyles = `
 .gd-filter select { border: 0; background: transparent; font-size: 11.5px; }
 .gd-filter select option { color: var(--gd-ink); background: var(--gd-surface); }
 
-.gd-table-scroll { max-inline-size: 100%; overflow: auto; scrollbar-width: thin; }
+.gd-table-scroll { max-inline-size: 100%; overflow: auto; scrollbar-width: none; -ms-overflow-style: none; }
+.gd-table-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .gd-table-scroll table { inline-size: 100%; border-spacing: 0; text-align: start; }
 .gd-table-scroll th, .gd-table-scroll td { padding: 10px 10px; text-align: start; }
 .gd-table-scroll th { background: var(--gd-inner); font-size: 10.5px; color: var(--gd-muted); font-weight: 800; }
