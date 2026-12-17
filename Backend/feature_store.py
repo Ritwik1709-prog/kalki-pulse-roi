@@ -54,6 +54,8 @@ class CreatorRecord:
     detected_brand_mentions: list[str] = field(default_factory=list)
     sample_sponsored_videos: list[dict[str, Any]] = field(default_factory=list)
     video_ids_analyzed: list[str] = field(default_factory=list)
+    total_channel_videos: int = 0
+    format_breakdown: dict[str, dict[str, Any]] = field(default_factory=dict)
     bot_audit: dict[str, Any] = field(default_factory=dict)
     youtube_synced_at: str = ""
 
@@ -240,6 +242,10 @@ class VelocityFeatureStore:
                     rec.sample_sponsored_videos = list(meta["sample_sponsored_videos"])
                 if meta.get("video_ids_analyzed") is not None:
                     rec.video_ids_analyzed = list(meta["video_ids_analyzed"])
+                if meta.get("total_channel_videos") is not None:
+                    rec.total_channel_videos = int(meta["total_channel_videos"])
+                if meta.get("format_breakdown") is not None:
+                    rec.format_breakdown = dict(meta["format_breakdown"])
                 if meta.get("bot_audit") is not None:
                     rec.bot_audit = dict(meta["bot_audit"])
                 if meta.get("youtube_synced_at"):
@@ -340,6 +346,8 @@ class VelocityFeatureStore:
                 "video_title": rec.video_title,
                 "channel_title": rec.channel_title,
                 "video_ids_analyzed": list(rec.video_ids_analyzed),
+                "total_channel_videos": rec.total_channel_videos,
+                "format_breakdown": dict(rec.format_breakdown),
                 "youtube_synced_at": rec.youtube_synced_at,
                 "real_views": rec.real_views,
                 "real_likes": rec.real_likes,

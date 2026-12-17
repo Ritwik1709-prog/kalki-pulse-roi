@@ -278,6 +278,68 @@ class OnnxRoiInferenceEngine:
             "channel_multiplier": channel_mult,
         }
 
+    @staticmethod
+    def _resolve_format_live(live: dict[str, Any], social_platform: str) -> dict[str, Any]:
+        """Overlay format-specific telemetry ('YouTube' vs 'YouTube Shorts') onto live creator state."""
+        norm_social = "YouTube Shorts" if "shorts" in social_platform.lower() else "YouTube"
+        breakdown = live.get("format_breakdown") or {}
+        fmt_data = breakdown.get(norm_social)
+        total_scanned = int(live.get("recent_videos_scanned") or len(live.get("video_ids_analyzed") or []))
+        total_channel_videos = int(live.get("total_channel_videos") or 0)
+
+        if not fmt_data:
+            return {
+                **live,
+                "format_available": True,
+                "format_videos_count": len(live.get("video_ids_analyzed") or []),
+                "recent_uploads_scanned": total_scanned,
+                "total_channel_videos": total_channel_videos,
+            }
+
+        if fmt_data.get("format_available"):
+            merged_brands = list(
+                dict.fromkeys(
+                    list(fmt_data.get("detected_brand_mentions") or [])
+                    or list(live.get("detected_brand_mentions") or [])
+                )
+            )
+            return {
+                **live,
+                "format_available": True,
+                "format_videos_count": int(fmt_data.get("videos_analyzed_count", 0) or 0),
+                "recent_uploads_scanned": total_scanned,
+                "total_channel_videos": total_channel_videos,
+                "median_recent_views": int(fmt_data.get("median_recent_views") or live.get("median_recent_views") or 0),
+                "video_ids_analyzed": list(fmt_data.get("video_ids_analyzed") or []),
+                "likes_per_min": float(fmt_data.get("likes_per_min") or live.get("likes_per_min") or 0.0),
+                "shares_per_min": float(fmt_data.get("shares_per_min") or live.get("shares_per_min") or 0.0),
+                "comments_per_min": float(fmt_data.get("comments_per_min") or live.get("comments_per_min") or 0.0),
+                "rolling_sentiment": float(fmt_data.get("rolling_sentiment") or live.get("rolling_sentiment") or 0.7),
+                "sponsored_video_count": int(fmt_data.get("sponsored_video_count", 0) or 0),
+                "recent_videos_scanned": int(fmt_data.get("recent_videos_scanned", 0) or 0),
+                "sponsorship_rate_pct": float(fmt_data.get("sponsorship_rate_pct", 0.0) or 0.0),
+                "ad_readiness_score": int(fmt_data.get("ad_readiness_score") or live.get("ad_readiness_score") or 0),
+                "detected_brand_mentions": merged_brands,
+                "sample_sponsored_videos": list(fmt_data.get("sample_sponsored_videos") or []),
+            }
+
+        # 0 uploads of this requested format found in the recent scanned uploads
+        channel_med = int(live.get("median_recent_views") or live.get("real_views") or 0)
+        est_views = int(round(channel_med * (0.45 if norm_social == "YouTube Shorts" else 1.0)))
+        return {
+            **live,
+            "format_available": False,
+            "format_videos_count": 0,
+            "recent_uploads_scanned": total_scanned,
+            "total_channel_videos": total_channel_videos,
+            "median_recent_views": est_views,
+            "video_ids_analyzed": [],
+            "sponsored_video_count": 0,
+            "recent_videos_scanned": 0,
+            "sponsorship_rate_pct": 0.0,
+            "sample_sponsored_videos": [],
+        }
+
     def predict_campaign_roi(
         self,
         *,
@@ -295,11 +357,12 @@ class OnnxRoiInferenceEngine:
             self.load()
 
         t_start = time.perf_counter()
-        live = feature_store.get_live_features(influencer_id)
-        if live is None:
+        raw_live = feature_store.get_live_features(influencer_id)
+        if raw_live is None:
             raise LookupError(
                 f"No live YouTube telemetry synced for '{influencer_id}'. Sync the creator first."
             )
+        live = self._resolve_format_live(raw_live, social_platform)
 
         def _bench(ch: str) -> dict[str, Any]:
             if marketplace_feed and ch in marketplace_feed.get("by_channel", {}):
@@ -433,15 +496,21 @@ class OnnxRoiInferenceEngine:
                 f"so {target_channel} {product_category} buyer intent is heavily gated ({primary['niche_gate_multiplier']}×)."
             )
 
-        if ad_verified:
+        if not live.get("format_available", True):
+            fmt_name = "YouTube Shorts" if "shorts" in social_platform.lower() else "long-form YouTube videos"
+            ad_reason = (
+                f"0 {fmt_name} found in last {live.get('recent_uploads_scanned', 0)} channel uploads "
+                f"(out of {live.get('total_channel_videos', 0):,} total); projection extrapolated from channel baseline."
+            )
+        elif ad_verified:
             brands_str = ", ".join(brand_mentions[:4]) if brand_mentions else "general sponsors"
             ad_reason = (
-                f"Ad History Verified: {sponsored_count}/{max(1, scanned_count)} recent uploads ({sponsorship_rate}%) "
+                f"Ad History Verified ({social_platform}): {sponsored_count}/{max(1, scanned_count)} recent uploads ({sponsorship_rate}%) "
                 f"contain sponsor/disclosure signals ({brands_str})."
             )
         else:
             ad_reason = (
-                f"Unverified Ad History: 0/{max(1, scanned_count)} recent uploads showed commercial sponsorship "
+                f"Unverified Ad History ({social_platform}): 0/{max(1, scanned_count)} recent uploads showed commercial sponsorship "
                 f"or {target_channel} affiliate signals."
             )
 
@@ -511,6 +580,11 @@ class OnnxRoiInferenceEngine:
             "marketplace_synced_at": marketplace_synced_at,
             "data_source": live.get("data_source", "youtube_api_v3"),
             "is_simulated": False,
+            "social_platform": social_platform,
+            "format_available": bool(live.get("format_available", True)),
+            "format_videos_count": int(live.get("format_videos_count", len(live.get("video_ids_analyzed", [])))),
+            "recent_uploads_scanned": int(live.get("recent_uploads_scanned", len(live.get("video_ids_analyzed", [])))),
+            "total_channel_videos": int(live.get("total_channel_videos", 0) or 0),
             "video_ids_analyzed": live.get("video_ids_analyzed", []),
             "median_recent_views": median_recent_views,
             "effective_cpm_inr": primary["effective_cpm_inr"],

@@ -807,6 +807,7 @@ async def poll_youtube_video_stats(
         topic_cats = list(ch_meta.get("topicDetails", {}).get("topicCategories", []) or [])
         ch_desc = str(ch_snip.get("description", ""))
         real_subs = int(subscriber_override or ch_stats.get("subscriberCount", 0) or 0)
+        total_channel_videos = int(ch_stats.get("videoCount", 0) or 0)
         estimated_reach = real_subs if real_subs > 0 else max(1000, views)
 
         detected_niche, is_beauty, _ = classify_creator_niche(
@@ -875,6 +876,7 @@ async def poll_youtube_video_stats(
                 "estimated_sentiment": sentiment,
                 "estimated_reach": estimated_reach,
                 "subscriber_count": real_subs,
+                "total_channel_videos": total_channel_videos,
                 "recent_comments": cached_comments,
                 "latest_comment": cached_comments[0]["text"] if cached_comments else "",
                 "ad_readiness_score": ad_scan["ad_readiness_score"],
@@ -897,14 +899,75 @@ async def poll_youtube_video_stats(
     return results
 
 
-async def lookup_youtube_handle(handle_raw: str, *, max_videos: int = 12) -> dict[str, Any]:
-    """Live YouTube @handle lookup: channels (with topicDetails) -> latest 10-15 uploads -> videos -> comments."""
+def _build_format_breakdown(
+    videos_data: list[dict[str, Any]],
+    *,
+    channel_description: str,
+    is_beauty_creator: bool,
+    comments_by_video: dict[str, list[dict[str, Any]]],
+) -> dict[str, dict[str, Any]]:
+    """Split recent uploads into 'YouTube' (long-form) and 'YouTube Shorts' with separate stats."""
+    breakdown: dict[str, dict[str, Any]] = {}
+    for fmt_label in ("YouTube", "YouTube Shorts"):
+        if fmt_label == "YouTube Shorts":
+            subset = [v for v in videos_data if v.get("platform_key") == "youtube_shorts"]
+        else:
+            subset = [v for v in videos_data if v.get("platform_key") != "youtube_shorts"]
+
+        if not subset:
+            breakdown[fmt_label] = {
+                "format_available": False,
+                "videos_analyzed_count": 0,
+                "video_ids_analyzed": [],
+                "median_recent_views": 0,
+                "likes_per_min": 0.0,
+                "comments_per_min": 0.0,
+                "shares_per_min": 0.0,
+                "rolling_sentiment": 0.0,
+                "ad_readiness_score": 0,
+                "sponsored_video_count": 0,
+                "recent_videos_scanned": 0,
+                "sponsorship_rate_pct": 0.0,
+                "detected_brand_mentions": [],
+                "sample_sponsored_videos": [],
+            }
+            continue
+
+        fmt_ad = scan_sponsorship_signals(
+            videos=subset,
+            channel_description=channel_description,
+            is_beauty_creator=is_beauty_creator,
+            comments_by_video=comments_by_video,
+        )
+        fmt_views = [max(0, int(v.get("views", 0) or 0)) for v in subset]
+        head = subset[:5]
+        breakdown[fmt_label] = {
+            "format_available": True,
+            "videos_analyzed_count": len(subset),
+            "video_ids_analyzed": [v["video_id"] for v in subset],
+            "median_recent_views": int(round(statistics.median(fmt_views))) if fmt_views else 0,
+            "likes_per_min": round(sum(v["likes_per_min_signal"] for v in head) / max(1, len(head)), 1),
+            "comments_per_min": round(sum(v["comments_per_min_signal"] for v in head) / max(1, len(head)), 1),
+            "shares_per_min": round(sum(v["shares_per_min_signal"] for v in head) / max(1, len(head)), 1),
+            "rolling_sentiment": round(sum(v["estimated_sentiment"] for v in subset) / max(1, len(subset)), 3),
+            "ad_readiness_score": fmt_ad["ad_readiness_score"],
+            "sponsored_video_count": fmt_ad["sponsored_video_count"],
+            "recent_videos_scanned": fmt_ad["recent_videos_scanned"],
+            "sponsorship_rate_pct": fmt_ad["sponsorship_rate_pct"],
+            "detected_brand_mentions": fmt_ad["detected_brand_mentions"],
+            "sample_sponsored_videos": fmt_ad["sample_sponsored_videos"],
+        }
+    return breakdown
+
+
+async def lookup_youtube_handle(handle_raw: str, *, max_videos: int = 30) -> dict[str, Any]:
+    """Live YouTube @handle lookup: channels (with topicDetails) -> latest up to 30 uploads -> videos -> comments."""
     api_key = os.getenv("YOUTUBE_API_KEY")
     if not api_key:
         raise RuntimeError("YOUTUBE_API_KEY is not configured in environment.")
 
     handle = handle_raw.lstrip("@").strip()
-    fetch_count = max(10, min(15, max_videos))
+    fetch_count = max(10, min(50, max_videos))
 
     async with httpx.AsyncClient(timeout=10.0) as client:
         # Unit 1: channels?part=snippet,statistics,contentDetails,topicDetails&forHandle=
@@ -1007,8 +1070,14 @@ async def lookup_youtube_handle(handle_raw: str, *, max_videos: int = 12) -> dic
 
     synced_at = datetime.now(timezone.utc).isoformat()
     video_ids_analyzed = [v["video_id"] for v in videos_data]
+    format_breakdown = _build_format_breakdown(
+        videos_data,
+        channel_description=channel_description,
+        is_beauty_creator=is_beauty_creator,
+        comments_by_video=comments_by_video,
+    )
 
-    # Enrich primary item with full 10-15 video channel-level intelligence
+    # Enrich primary item with full multi-video channel-level + per-format intelligence
     primary = dict(videos_data[0])
     primary.update(
         {
@@ -1016,6 +1085,8 @@ async def lookup_youtube_handle(handle_raw: str, *, max_videos: int = 12) -> dic
             "detected_niche": detected_niche,
             "is_beauty_creator": is_beauty_creator,
             "niche_scores": niche_scores,
+            "total_channel_videos": video_count,
+            "format_breakdown": format_breakdown,
             "ad_readiness_score": ad_scan["ad_readiness_score"],
             "sponsored_video_count": ad_scan["sponsored_video_count"],
             "sponsored_videos_detected": ad_scan["sponsored_videos_detected"],
@@ -1051,6 +1122,8 @@ async def lookup_youtube_handle(handle_raw: str, *, max_videos: int = 12) -> dic
         "subscriber_count": subscriber_count,
         "channel_view_count": channel_view_count,
         "video_count": video_count,
+        "total_channel_videos": video_count,
+        "format_breakdown": format_breakdown,
         "detected_niche": detected_niche,
         "is_beauty_creator": is_beauty_creator,
         "ad_readiness_score": ad_scan["ad_readiness_score"],
@@ -1084,7 +1157,7 @@ async def lookup_youtube_handle(handle_raw: str, *, max_videos: int = 12) -> dic
 
 
 async def lookup_youtube_video_with_channel_context(video_id: str, *, is_shorts_url: bool = False) -> dict[str, Any]:
-    """Fetch a single video AND enrich it with its channel's recent 12 uploads for accurate niche/ad audit."""
+    """Fetch a single video AND enrich it with its channel's recent uploads for accurate niche/ad audit."""
     items = await poll_youtube_video_stats(
         [video_id],
         include_comments=True,
@@ -1108,7 +1181,7 @@ async def lookup_youtube_video_with_channel_context(video_id: str, *, is_shorts_
                     params={
                         "part": "contentDetails",
                         "playlistId": uploads_id,
-                        "maxResults": 12,
+                        "maxResults": 30,
                         "key": api_key,
                     },
                 )
@@ -1121,7 +1194,7 @@ async def lookup_youtube_video_with_channel_context(video_id: str, *, is_shorts_
                     if video_id not in extra_ids:
                         extra_ids.insert(0, video_id)
                     all_videos = await poll_youtube_video_stats(
-                        extra_ids[:12],
+                        extra_ids[:30],
                         include_comments=False,
                         shorts_url_ids={video_id} if is_shorts_url else set(),
                         channel_meta_override=ch_meta,
@@ -1141,12 +1214,21 @@ async def lookup_youtube_video_with_channel_context(video_id: str, *, is_shorts_
                         )
                         bot_audit = compute_live_bot_audit(all_videos, primary.get("recent_comments", []))
                         view_counts = [max(0, int(v.get("views", 0) or 0)) for v in all_videos]
+                        ch_total_videos = int(ch_meta.get("statistics", {}).get("videoCount", 0) or primary.get("total_channel_videos", 0) or 0)
+                        format_breakdown = _build_format_breakdown(
+                            all_videos,
+                            channel_description=primary.get("channel_description", ""),
+                            is_beauty_creator=is_beauty,
+                            comments_by_video={video_id: primary.get("recent_comments", [])},
+                        )
                         primary.update(
                             {
                                 "niche": detected_niche,
                                 "detected_niche": detected_niche,
                                 "is_beauty_creator": is_beauty,
                                 "niche_scores": niche_scores,
+                                "total_channel_videos": ch_total_videos,
+                                "format_breakdown": format_breakdown,
                                 "ad_readiness_score": ad_scan["ad_readiness_score"],
                                 "sponsored_video_count": ad_scan["sponsored_video_count"],
                                 "sponsored_videos_detected": ad_scan["sponsored_videos_detected"],

@@ -248,6 +248,11 @@ interface TransparencyAudit {
   marketplace_synced_at: string
   data_source: string
   is_simulated: boolean
+  social_platform?: SocialPlatform
+  format_available?: boolean
+  format_videos_count?: number
+  recent_uploads_scanned?: number
+  total_channel_videos?: number
   video_ids_analyzed: string[]
   median_recent_views: number
   effective_cpm_inr: number
@@ -1982,16 +1987,36 @@ export function GlassyDashboard({
                             className="p-2.5 rounded-xl"
                             style={{ background: 'var(--gd-inner)', border: '1px solid var(--gd-line)' }}
                           >
-                            <div className="opacity-70">Live Data Provenance</div>
+                            <div className="opacity-70">Live Data Provenance ({socialPlatform})</div>
                             <strong className="block mt-1">
-                              {prediction.transparency_audit?.video_ids_analyzed.length ?? 0} videos · Med{' '}
-                              {(prediction.transparency_audit?.median_recent_views ?? 0).toLocaleString('en-IN')} views
+                              {prediction.transparency_audit?.format_available === false ? (
+                                <>
+                                  0 {socialPlatform === 'YouTube Shorts' ? 'Shorts' : 'videos'} in last{' '}
+                                  {prediction.transparency_audit?.recent_uploads_scanned ?? 0} uploads
+                                </>
+                              ) : (
+                                <>
+                                  {prediction.transparency_audit?.format_videos_count ??
+                                    prediction.transparency_audit?.video_ids_analyzed.length ??
+                                    0}{' '}
+                                  {socialPlatform === 'YouTube Shorts' ? 'Shorts' : 'videos'}
+                                  {(prediction.transparency_audit?.total_channel_videos ?? 0) > 0
+                                    ? ` (of ${prediction.transparency_audit!.total_channel_videos!.toLocaleString('en-IN')} total)`
+                                    : ''}{' '}
+                                  · Med{' '}
+                                  {(prediction.transparency_audit?.median_recent_views ?? 0).toLocaleString('en-IN')} views
+                                </>
+                              )}
                             </strong>
                             <span className="text-[10.5px] opacity-80 block truncate">
                               Synced{' '}
                               {prediction.transparency_audit?.youtube_synced_at
                                 ? new Date(prediction.transparency_audit.youtube_synced_at).toLocaleTimeString()
                                 : 'live'}
+                              {prediction.transparency_audit?.format_available === false &&
+                              (prediction.transparency_audit?.total_channel_videos ?? 0) > 0
+                                ? ` · ${prediction.transparency_audit!.total_channel_videos!.toLocaleString('en-IN')} total on channel`
+                                : ''}
                             </span>
                           </div>
                         </div>
@@ -2337,7 +2362,12 @@ export function GlassyDashboard({
                                 key={plat}
                                 type="button"
                                 aria-pressed={socialPlatform === plat}
-                                onClick={() => setSocialPlatform(plat)}
+                                onClick={() => {
+                                  setSocialPlatform(plat)
+                                  if (influencerId) {
+                                    runPrediction({ social_platform: plat, save_to_history: false })
+                                  }
+                                }}
                               >
                                 {plat}
                               </button>

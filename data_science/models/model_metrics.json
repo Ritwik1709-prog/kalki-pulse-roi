@@ -1,5 +1,5 @@
 {
-  "trained_at": "2026-11-26T03:19:51.902487+00:00",
+  "trained_at": "2026-12-01T04:51:39.923261+00:00",
   "training_rows": 404507,
   "test_rows": 101127,
   "models": {
@@ -10,9 +10,9 @@
       "test_rmse": 0.0377,
       "parity_max_abs_diff": 0.0,
       "parity_mean_abs_diff": 0.0,
-      "onnx_latency_mean_ms": 0.0222,
-      "onnx_latency_p95_ms": 0.0253,
-      "onnx_latency_p99_ms": 0.0323,
+      "onnx_latency_mean_ms": 0.0187,
+      "onnx_latency_p95_ms": 0.0234,
+      "onnx_latency_p99_ms": 0.1146,
       "sub_5ms_verified": true,
       "onnx_size_kb": 670.5
     },
@@ -23,9 +23,9 @@
       "test_rmse": 0.0539,
       "parity_max_abs_diff": 0.0,
       "parity_mean_abs_diff": 0.0,
-      "onnx_latency_mean_ms": 0.0217,
-      "onnx_latency_p95_ms": 0.0278,
-      "onnx_latency_p99_ms": 0.044,
+      "onnx_latency_mean_ms": 0.0188,
+      "onnx_latency_p95_ms": 0.0196,
+      "onnx_latency_p99_ms": 0.0248,
       "sub_5ms_verified": true,
       "onnx_size_kb": 686.9
     },
@@ -36,9 +36,9 @@
       "test_rmse": 137.6503,
       "parity_max_abs_diff": 0.000793,
       "parity_mean_abs_diff": 0.000107,
-      "onnx_latency_mean_ms": 0.0254,
-      "onnx_latency_p95_ms": 0.0473,
-      "onnx_latency_p99_ms": 0.0967,
+      "onnx_latency_mean_ms": 0.0179,
+      "onnx_latency_p95_ms": 0.0331,
+      "onnx_latency_p99_ms": 0.0357,
       "sub_5ms_verified": true,
       "onnx_size_kb": 692.9
     }
